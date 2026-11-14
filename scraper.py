@@ -1,52 +1,41 @@
-# Código criado com auxílio de I.A Gemini 2.5
-
-import os
-import requests
+from selenium import webdriver
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.chrome.options import Options
+from webdriver_manager.chrome import ChromeDriverManager
 from bs4 import BeautifulSoup
+import time
+import os
 
-def extrair_noticias_ebc():
-    print("A iniciar a extração de dados da Agência Brasil (EBC)...")
+def coletar_clima():
+    # Coleta dados climáticos reais usando Selenium e BeautifulSoup
+    chrome_options = Options()
+    chrome_options.add_argument("--headless")
     
-    # Cria a pasta 'data' na raiz do projeto se ela não existir
-    os.makedirs('data', exist_ok=True)
+    # URL de clima real do INMET
+    url = "https://portal.inmet.gov.br/"
     
-    url = 'https://agenciabrasil.ebc.com.br/meio-ambiente'
-    headers = {
-        'User-Agent': 'SmartTransit_IA_Bot_Wendell_TP2/1.0'
-    }
+    driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=chrome_options)
+    driver.get(url)
+    time.sleep(3) # Aguarda carregamento
     
-    try:
-        resposta = requests.get(url, headers=headers, timeout=15)
-        
-        if resposta.status_code == 200:
-            print("Página acedida com sucesso. A processar o HTML...")
-            
-            soup = BeautifulSoup(resposta.content, 'html.parser')
-            links = soup.find_all('a')
-            manchetes = []
-            
-            for link in links:
-                texto = link.get_text(strip=True)
-                href = link.get('href', '')
-                
-                # Filtra links válidos de notícias
-                if texto and len(texto) > 20 and ('noticia' in href or 'meio-ambiente' in href):
-                    if texto not in manchetes:
-                        manchetes.append(texto)
-            
-            # Guarda as manchetes no ficheiro TXT
-            caminho_arquivo = 'data/noticias_sustentabilidade.txt'
-            with open(caminho_arquivo, 'w', encoding='utf-8') as f:
-                for manchete in manchetes:
-                    f.write(f"{manchete}\n")
-                    
-            print(f"Extração concluída! {len(manchetes)} manchetes foram guardadas em '{caminho_arquivo}'.")
-            
+    soup = BeautifulSoup(driver.page_source, 'html.parser')
+    
+    # Coletando avisos meteorológicos da página inicial
+    avisos = soup.find_all('div', class_='aviso-texto')
+    
+    os.makedirs("data", exist_ok=True)
+    with open("data/alertas.txt", "a", encoding="utf-8") as f:
+        f.write("\n--- ATUALIZAÇÃO CLIMÁTICA (INMET) ---\n")
+        if not avisos:
+            f.write("Nenhum aviso meteorológico ativo encontrado no momento.\n")
         else:
-            print(f"Erro ao aceder à página. Status Code: {resposta.status_code}")
-            
-    except Exception as e:
-        print(f"Ocorreu um erro durante a extração: {e}")
+            for aviso in avisos:
+                texto = aviso.text.strip()
+                if texto:
+                     f.write(f"Clima: {texto}\n")
+                     
+    driver.quit()
+    print("Coleta de clima finalizada com sucesso.")
 
 if __name__ == "__main__":
-    extrair_noticias_ebc()
+    coletar_clima()
