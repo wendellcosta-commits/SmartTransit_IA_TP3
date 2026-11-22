@@ -62,5 +62,91 @@ Definidas em `requirements.txt`:
 
 ### 5.1. Clonar o repositório
 ```bash
-git clone https://github.com/wendellcosta-commits/SmartTransit_IA_TP3.git
+git clone [https://github.com/wendellcosta-commits/SmartTransit_IA_TP3.git](https://github.com/wendellcosta-commits/SmartTransit_IA_TP3.git)
 cd SmartTransit_IA_TP3
+```
+
+### 5.2. Criar e ativar o ambiente virtual (`venv`)
+```bash
+# Windows (Git Bash)
+python -m venv .venv
+source .venv/Scripts/activate
+
+# Windows (PowerShell)
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+
+# Linux / macOS
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+### 5.3. Instalar as dependências
+```bash
+pip install -r requirements.txt
+```
+
+### 5.4. Executar a API FastAPI
+```bash
+uvicorn api.main:app --reload
+```
+*(Caso a porta padrão `8000` esteja ocupada por outro serviço local, utilize `uvicorn api.main:app --reload --port 8001`.)*
+
+> **Primeira execução:** aguarde o término do download automático do modelo `nlptown/bert-base-multilingual-uncased-sentiment` (~670 MB) até aparecer `Application startup complete` no terminal. A documentação interativa Swagger ficará disponível em `http://127.0.0.1:8000/docs`.
+
+### 5.5. (Opcional) Executar o Frontend em Streamlit
+Em um segundo terminal com o `.venv` ativo:
+```bash
+streamlit run app.py
+```
+*(Se a API foi iniciada em outra porta, informe a variável de ambiente: `SMARTTRANSIT_API_URL="http://127.0.0.1:8001" streamlit run app.py`.)*
+
+---
+
+## 6. Evidências Reais de Funcionamento (Sucesso e Tratamento de Erros)
+
+Logs reais obtidos via `curl` contra a instância local da API (`uvicorn api.main:app --reload --port 8001`).
+
+### 6.1. Chamada bem-sucedida (`POST /processar_texto` — `HTTP 200 OK`)
+**Comando executado:**
+```bash
+curl -i -X POST "[http://127.0.0.1:8001/processar_texto](http://127.0.0.1:8001/processar_texto)" \
+  -H "Content-Type: application/json" \
+  -d '{"mensagem": "Chuva forte e alagamento na via Dutra, transito parado."}'
+```
+
+**Log real retornado pela API:**
+```http
+HTTP/1.1 200 OK
+date: Sun, 22 Nov 2026 17:26:37 GMT
+server: uvicorn
+content-length: 276
+content-type: application/json
+
+{"texto_original":"Chuva forte e alagamento na via Dutra, transito parado.","tipo_analise":"Classificação de Sentimentos (SmartTransit)","resultado":{"classificacao":"Crítico / Urgente","score_confianca":0.38004547357559204},"status":"Processamento concluído com sucesso"}
+```
+
+### 6.2. Chamada com erro tratado (`POST /processar_texto` — `HTTP 400 Bad Request`)
+**Comando executado (texto vazio):**
+```bash
+curl -i -X POST "[http://127.0.0.1:8001/processar_texto](http://127.0.0.1:8001/processar_texto)" \
+  -H "Content-Type: application/json" \
+  -d '{"mensagem": ""}'
+```
+
+**Log real retornado pela API:**
+```http
+HTTP/1.1 400 Bad Request
+date: Sun, 22 Nov 2026 17:26:51 GMT
+server: uvicorn
+content-length: 68
+content-type: application/json
+
+{"detail":"Bad Request: O texto enviado para análise está vazio."}
+```
+
+### 6.3. Resumo dos Códigos HTTP Tratados na API
+- **`200 OK`:** classificação concluída com retorno validado pelo `ProcessarTextoResponse` (incluindo objeto aninhado `AnaliseResultado`).
+- **`400 Bad Request`:** campo `mensagem` vazio ou composto apenas por espaços.
+- **`503 Service Unavailable`:** modelo LLM local indisponível ou não carregado na memória no startup.
+- **`500 Internal Server Error`:** falha inesperada durante a execução da inferência.
