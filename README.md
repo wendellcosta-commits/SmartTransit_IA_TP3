@@ -62,5 +62,5 @@ Definidas em `requirements.txt`:
 
 ### 5.1. Clonar o repositório
 ```bash
-git clone [https://github.com/wendellcosta-commits/SmartTransit_IA_TP3.git](https://github.com/wendellcosta-commits/SmartTransit_IA_TP3.git)
+git clone https://github.com/wendellcosta-commits/SmartTransit_IA_TP3.git
 cd SmartTransit_IA_TP3
