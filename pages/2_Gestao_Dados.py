@@ -1,29 +1,64 @@
 import os
-import streamlit as st
 import requests
+import streamlit as st
 
 API_URL = os.getenv("SMARTTRANSIT_API_URL", "http://127.0.0.1:8000").rstrip("/")
 
-st.title("📊 Gestão de Dados (API)")
-
-st.write(
-    "Envie novos alertas climáticos ou de trânsito diretamente para o sistema. "
-    "Isso alimentará o endpoint `/enviar-alerta`."
+st.title("📊 Gestão e Coleta de Dados (Pipeline)")
+st.markdown(
+    "Registre novas ocorrências operacionais de trânsito ou clima via `POST /enviar-alerta`. "
+    "Os dados gravados passam automaticamente pela **limpeza**, **classificação NLP local** "
+    "e entram no contexto do **Consultor Conversacional ESG**."
 )
 
-novo_alerta = st.text_input("Descreva o evento (Ex: Alagamento na Via Binário):")
-if st.button("Enviar Alerta"):
-    if novo_alerta:
-        try:
-            resp = requests.post(f"{API_URL}/enviar-alerta", json={"mensagem": novo_alerta})
-            if resp.status_code == 200:
-                st.success("Alerta gravado com sucesso no servidor!")
-            else:
-                st.error(f"Erro na API (HTTP {resp.status_code}).")
-        except Exception as e:
-            st.error(
-                f"Falha ao conectar com a API em {API_URL}. "
-                f"Verifique se o servidor Uvicorn está ligado.\nErro: {e}"
-            )
+col_form, col_info = st.columns([3, 2])
+
+with col_form:
+    with st.form("form_alerta", clear_on_submit=True):
+        novo_alerta = st.text_input(
+            "Descreva o evento urbano ou climático:",
+            placeholder="Ex: Alagamento grave na Marginal Tietê bloqueando corredores de ônibus",
+        )
+        enviado = st.form_submit_button("Enviar Alerta para a API", type="primary")
+
+    if enviado:
+        if novo_alerta.strip():
+            try:
+                resp = requests.post(
+                    f"{API_URL}/enviar-alerta",
+                    json={"mensagem": novo_alerta.strip()},
+                    timeout=10,
+                )
+                if resp.status_code == 200:
+                    st.success("Alerta gravado! Ele já aparece nos gráficos do Dashboard e na memória da IA.")
+                else:
+                    st.error(f"Erro na API (HTTP {resp.status_code}): {resp.text}")
+            except Exception as e:
+                st.error(f"Falha ao conectar com a API em {API_URL}.\nErro: {e}")
+        else:
+            st.warning("Digite uma descrição antes de enviar.")
+
+with col_info:
+    st.info(
+        "**Fontes Integradas no SmartTransit IA:**\n"
+        "1. **API Climática (Open-Meteo):** temperatura, chuva e vento em tempo real.\n"
+        "2. **Web Scraping (`scraper.py`):** avisos meteorológicos do portal INMET via Selenium + BeautifulSoup.\n"
+        "3. **API Operacional (`/enviar-alerta`):** relatos dinâmicos registrados pela equipe."
+    )
+
+st.divider()
+st.subheader("Registros Atuais na Base (`GET /dados-dinamicos`)")
+
+try:
+    resp_lista = requests.get(f"{API_URL}/dados-dinamicos", timeout=10)
+    if resp_lista.status_code == 200:
+        alertas = resp_lista.json().get("alertas", [])
+        if alertas:
+            for idx, item in enumerate(alertas, start=1):
+                st.write(f"**{idx}.** {item}")
+        else:
+            st.write("Base vazia no momento.")
     else:
-        st.warning("Digite uma mensagem.")
+        st.error(f"Erro ao carregar alertas (HTTP {resp_lista.status_code}).")
+except Exception as e:
+    st.error(f"API inacessível em {API_URL}: {e}")

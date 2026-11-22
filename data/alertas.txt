@@ -1,1 +1,6 @@
-Alerta Inicial: Chuva forte na via Dutra.
+Alerta Inicial: Chuva forte e alagamento na Via Dutra, trânsito totalmente parado.
+Clima: Acumulado de chuva intensa com risco de enxurrada na região metropolitana.
+Alerta Registrado: Semáforo com falha no corredor de ônibus da Avenida Paulista causando lentidão moderada.
+Alerta Registrado: Obra de manutenção na faixa exclusiva do bairro periférico reduzindo velocidade dos ônibus.
+Alerta Registrado: Corredor expresso de ônibus operando com excelente fluidez e tempo médio abaixo do previsto.
+Alerta Registrado: Integração entre terminal urbano e ciclovia funcionando normalmente, sem congestionamentos.
