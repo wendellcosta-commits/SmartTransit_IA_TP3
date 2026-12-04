@@ -1,4 +1,3 @@
-cat << 'EOF' > 1_Business_Understanding/Project_Charter.md
 # Project Charter: SmartTransit IA
 
 **Projeto:** SmartTransit IA — Plataforma Inteligente de Mobilidade Urbana e ESG  
@@ -15,7 +14,7 @@ cat << 'EOF' > 1_Business_Understanding/Project_Charter.md
 **Pilares ESG Atendidos:**
 - **Ambiental (E):** Redução de emissões de CO₂ por meio da identificação rápida de gargalos, mitigação de lentidão e apoio ao roteamento mais eficiente da frota.
 - **Social (S):** Garantia de continuidade e qualidade do transporte coletivo, com atenção especial a corredores urbanos e regiões periféricas.
-- **Governança (G):** Transparência operacional, rastreabilidade das fontes de dados e soberania/privacidade informacional por meio de inferência com modelos 100% locais.
+- **Governança (G):** Transparência operacional, rastreabilidade das fontes de dados (com cabeçalhos datados e origem explícita) e soberania/privacidade informacional por meio de inferência com modelo 100% local.
 
 **Objetivos de Desenvolvimento Sustentável (Agenda 2030 — ONU):**
 - **ODS 11 (Cidades e Comunidades Sustentáveis):** Promover sistemas de transporte seguros, acessíveis e resilientes a eventos críticos.
@@ -24,11 +23,11 @@ cat << 'EOF' > 1_Business_Understanding/Project_Charter.md
 ---
 
 ## 2. Metas e Indicadores de Sucesso (KPIs)
-- **Meta Principal:** Entregar uma aplicação de Ciência de Dados ponta a ponta que colete dados urbanos e climáticos reais, classifique automaticamente a severidade dos eventos com IA local e ofereça um consultor conversacional baseado em LLM e Engenharia de Prompts para apoiar decisões de gestores públicos.
+- **Meta Principal:** Entregar uma aplicação de Ciência de Dados ponta a ponta que colete dados urbanos e climáticos reais e rastreáveis, classifique automaticamente a severidade operacional dos eventos com IA local validada em gabarito e ofereça um consultor conversacional baseado em LLM e Engenharia de Prompts para apoiar decisões de gestores públicos.
 - **Indicadores (KPIs) Monitorados no Sistema:**
   - **Total de Eventos Monitorados e Distribuição de Severidade:** proporção de alertas classificados como `Crítico / Urgente`, `Atenção / Moderado` e `Fluido / Positivo`.
   - **Índice de Risco Operacional/ESG (0 a 100):** indicador composto ponderado pela gravidade dos eventos ativos.
-  - **Confiança Média da Classificação NLP (%):** acompanhamento da assertividade do modelo local.
+  - **Acurácia Validada em Gabarito Rotulado (%) e Confiança Média:** acompanhamento objetivo da assertividade do classificador via script dedicado (`avaliar_classificador.py`).
   - **Impacto Climático em Tempo Real:** correlação entre precipitação, vento e condição de pista na fluidez da frota e no potencial aumento de emissões de CO₂.
 
 ---
@@ -40,19 +39,19 @@ cat << 'EOF' > 1_Business_Understanding/Project_Charter.md
 ---
 
 ## 4. Arquitetura da Solução e Papel da IA / Prompt Engineering
-Para resolver o problema de negócio de forma escalável, transparente e sem dependência de custos de nuvem, o SmartTransit IA adota uma **arquitetura híbrida de IA local** integrada ao ciclo completo de Ciência de Dados:
+Para resolver o problema de negócio de forma precisa, leve e sem dependência de APIs pagas em nuvem, o SmartTransit IA adota uma **arquitetura unificada de LLM local** integrada ao ciclo completo de Ciência de Dados:
 
-1. **Coleta e Ingestão:** Integração de API climática em tempo real (**Open-Meteo**), web scraping de avisos meteorológicos (**INMET** via Selenium + BeautifulSoup) e ingestão dinâmica de ocorrências operacionais via **FastAPI** (`POST /enviar-alerta`).
-2. **Processamento e Classificação NLP (TP4):** Limpeza dos registros brutos e classificação automática de severidade pelo modelo local **`nlptown/bert-base-multilingual-uncased-sentiment`** (HuggingFace / PyTorch, licença MIT), validada por Pydantic Response Models.
-3. **LLM com Memória Conversacional e Prompt Engineering (TP5):** Integração do modelo local **`qwen2.5:7b`** (via Ollama em GPU local) na rota `POST /chat`. Por meio de **Engenharia de Prompts estruturada**, o *System Prompt* injeta dinamicamente o clima atual, os KPIs consolidados e todos os alertas classificados, restringindo alucinações e orientando o modelo a propor recomendações executivas alinhadas à **ODS 11**, **ODS 13** e **ESG**, mantendo memória contínua por sessão (`session_id`).
-4. **Apresentação e Experiência do Usuário:** Dashboard interativo multipáginas em **Streamlit** com KPIs, gráficos claros, gestão de dados e chat consultivo com roteiro rápido de perguntas encadeadas.
+1. **Coleta e Ingestão Rastreável:** Integração de API climática em tempo real (**Open-Meteo**), coleta automatizada de avisos meteorológicos reais do **INMET** (`scraper.py` com Selenium + BeautifulSoup e fallback na API/RSS oficial do INMET, gravando cabeçalho datado e deduplicação) e ingestão dinâmica de ocorrências operacionais via **FastAPI** (`POST /enviar-alerta` com timestamp).
+2. **Classificação de Severidade Operacional via Prompt Engineering (`qwen2.5:7b`):** Em substituição ao classificador genérico de sentimento (`nlptown`, que apresentava erros semânticos em relatos técnicos de trânsito), o backend passou a utilizar o modelo local **`qwen2.5:7b`** (via Ollama em GPU local) com prompt *few-shot*, `temperature=0.0`, contrato JSON estrito (`format="json"`), validação determinística em Python e cache persistente em disco (`data/cache_classificacao.json`).
+3. **LLM com Memória Conversacional (`POST /chat`):** Por meio de **Engenharia de Prompts estruturada**, o *System Prompt* injeta dinamicamente o clima atual, os KPIs consolidados, a origem dos registros e todos os alertas classificados (*grounding*), restringindo alucinações e orientando o modelo a propor recomendações executivas alinhadas à **ODS 11**, **ODS 13** e **ESG**, mantendo memória contínua por sessão (`session_id`).
+4. **Apresentação e Experiência do Usuário:** Dashboard interativo multipáginas em **Streamlit** com KPIs, gráficos claros, justificativa da classificação, gestão de dados com volumetria por fonte e chat consultivo com roteiro rápido de perguntas encadeadas.
 
 ---
 
 ## 5. Escopo do Projeto
 **Incluído (In-Scope):**
-- Pipeline completo de Ciência de Dados (coleta, limpeza, classificação NLP, análise conversacional e visualização).
-- Backend REST em FastAPI com tratamento estruturado de erros HTTP (`400`, `500`, `503`, `504`) e persistência de memória por sessão.
+- Pipeline completo de Ciência de Dados (coleta rastreável, limpeza, classificação estruturada via LLM, validação em gabarito rotulado, análise conversacional e visualização).
+- Backend REST em FastAPI com validação Pydantic Response Models, tratamento estruturado de erros HTTP (`400`, `500`, `503`, `504`) e memória por sessão.
 - Frontend multipáginas em Streamlit com gráficos interativos, seleção de cidades brasileiras e consultor IA com memória.
 - Documentação TDSP completa (`Project_Charter.md`, `Data_Summary_Report.md` e `README.md`).
 
@@ -62,9 +61,8 @@ Para resolver o problema de negócio de forma escalável, transparente e sem dep
 
 ---
 
-## 6. Evolução Consolidada (TP1 a TP5)
+## 6. Evolução Consolidada (TP1 a Entrega Final)
 - **TP1 – TP2:** Definição do problema ESG/ODS, concepção inicial do dashboard e estruturação dos artefatos do TDSP.
 - **TP3:** Refatoração para aplicação multipáginas com `st.session_state`, criação da API FastAPI e implementação de coleta via web scraping com Selenium.
-- **TP4:** Integração do modelo local HuggingFace (`nlptown`) na rota `/processar_texto`, validação rigorosa com Pydantic Response Models e tratamento completo de falhas.
-- **TP5 (Entrega Final):** Integração de dados climáticos reais em tempo real (Open-Meteo), análise consolidada em lote (`/analise-alertas`), implementação de **Memória Conversacional com LLM local (`qwen2.5:7b` via Ollama)** orientada por Prompt Engineering (`/chat`), evolução do dashboard com KPIs ESG e gráficos interativos, e conclusão dos artefatos do TDSP.
-EOF
+- **TP4:** Primeira integração de classificação NLP local na rota `/processar_texto`, validação rigorosa com Pydantic Response Models e tratamento de falhas.
+- **TP5 & Refinamento Final:** Integração de clima real (Open-Meteo), memória conversacional com `qwen2.5:7b` via Ollama (`/chat`), **substituição do classificador de sentimento por classificação de severidade operacional via `qwen2.5:7b` (JSON *few-shot* + cache)**, validação objetiva em gabarito rotulado (`avaliar_classificador.py`), coletas rastreáveis do INMET com cabeçalhos datados e documentação TDSP revisada.

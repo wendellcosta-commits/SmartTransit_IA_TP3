@@ -17,7 +17,7 @@ with col_titulo:
     st.title("🌍 Dashboard Ambiental, Mobilidade e ESG")
     st.caption(
         "Ciclo completo: Coleta (Open-Meteo + Scraping INMET + API) → "
-        "Limpeza & Classificação NLP (`nlptown`) → Insights ESG (ODS 11 e ODS 13)"
+        "Limpeza & Classificação Few-Shot JSON (`qwen2.5:7b`) → Insights ESG (ODS 11 e ODS 13)"
     )
 with col_btn:
     st.write("")
@@ -50,10 +50,10 @@ except Exception as e:
 
 st.divider()
 
-# --- 2. Análise Consolidada pela IA Local (nlptown) ---
-st.subheader("2. Diagnóstico dos Alertas Urbanos Classificados por IA")
+# --- 2. Análise Consolidada pela IA Local (qwen2.5:7b Few-Shot JSON) ---
+st.subheader("2. Diagnóstico dos Alertas Urbanos Classificados por IA (`qwen2.5:7b`)")
 try:
-    resp_analise = requests.get(f"{API_URL}/analise-alertas", timeout=20)
+    resp_analise = requests.get(f"{API_URL}/analise-alertas", timeout=120)
     resp_analise.raise_for_status()
     analise = resp_analise.json()
 
@@ -75,6 +75,7 @@ try:
     if detalhes:
         df = pd.DataFrame(detalhes)
         df["confianca_pct"] = (df["score_confianca"] * 100).round(1)
+        df["coletado_em"] = df["coletado_em"].fillna("-")
 
         g1, g2 = st.columns(2)
 
@@ -142,12 +143,14 @@ try:
 
         st.markdown("#### Base Processada e Classificada (Pronta para o Consultor LLM)")
         st.dataframe(
-            df[["id", "origem", "classificacao", "confianca_pct", "texto"]].rename(
+            df[["id", "origem", "coletado_em", "classificacao", "confianca_pct", "justificativa", "texto"]].rename(
                 columns={
                     "id": "ID",
                     "origem": "Fonte de Dados",
+                    "coletado_em": "Coleta",
                     "classificacao": "Severidade (IA)",
                     "confianca_pct": "Confiança (%)",
+                    "justificativa": "Justificativa (LLM)",
                     "texto": "Descrição do Evento",
                 }
             ),

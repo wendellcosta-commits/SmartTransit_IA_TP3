@@ -1,11 +1,11 @@
 streamlit
 pandas
+altair
 fastapi
 uvicorn
 selenium
 beautifulsoup4
+lxml
 requests
 webdriver-manager
-transformers
-torch
 pydantic

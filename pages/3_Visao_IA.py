@@ -16,7 +16,7 @@ if "memoria_total" not in st.session_state:
 st.title("🤖 Consultor Inteligente ESG & LLMs Locais")
 
 aba_chat, aba_classificador = st.tabs(
-    ["💬 Consultor com Memória Conversacional (TP5)", "🧠 Classificador NLP Local (TP4)"]
+    ["💬 Consultor com Memória Conversacional", "🧠 Classificador de Severidade (Few-Shot JSON)"]
 )
 
 # ==============================================================================
@@ -27,7 +27,7 @@ with aba_chat:
     with col_desc:
         st.markdown(
             f"Converse com o assistente (**`qwen2.5:7b` via Ollama**) conectado aos dados reais de **{cidade}** "
-            f"e às classificações da IA local. O sistema mantém memória entre perguntas para apoiar decisões em **ESG, ODS 11 e ODS 13**."
+            f"e às classificações estruturadas. O sistema mantém memória entre perguntas para apoiar decisões em **ESG, ODS 11 e ODS 13**."
         )
     with col_reset:
         if st.button("🧹 Limpar Memória", use_container_width=True):
@@ -44,7 +44,6 @@ with aba_chat:
         f"Mensagens em memória no backend: `{st.session_state['memoria_total']}`"
     )
 
-    # Sugestões encadeadas para demonstrar memória conversacional com 1 clique
     st.markdown("**Roteiro rápido (perguntas encadeadas para testar a memória):**")
     p1, p2, p3 = st.columns(3)
     pergunta_sugerida = None
@@ -55,7 +54,6 @@ with aba_chat:
     if p3.button("3️⃣ Gerar boletim executivo", use_container_width=True):
         pergunta_sugerida = "Transforme essas recomendações em um boletim executivo curto para a Secretaria de Transportes."
 
-    # Exibe histórico da conversa
     for msg in st.session_state["chat_messages"]:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
@@ -99,40 +97,41 @@ with aba_chat:
                     )
 
 # ==============================================================================
-# ABA 2: CLASSIFICADOR NLP LOCAL DO TP4 (PRESERVADO E INTERATIVO)
+# ABA 2: CLASSIFICADOR DE SEVERIDADE OPERACIONAL (qwen2.5:7b FEW-SHOT JSON)
 # ==============================================================================
 with aba_classificador:
     st.markdown(
-        "Teste diretamente a rota `POST /processar_texto` com o modelo local HuggingFace "
-        "(`nlptown/bert-base-multilingual-uncased-sentiment`) validado por Pydantic Response Models."
+        "Teste diretamente a rota `POST /processar_texto` com classificação estruturada via **`qwen2.5:7b` (Ollama)** "
+        "usando prompt *few-shot*, `temperature=0.0`, contrato JSON estrito e validação por Pydantic Response Models."
     )
 
     texto_teste = st.text_area(
         "Envie um relato de trânsito ou clima para classificação imediata:",
-        "Chuva muito forte alagando a pista central, trânsito totalmente parado.",
+        "Obra de manutenção na faixa exclusiva do bairro periférico reduzindo velocidade dos ônibus.",
     )
 
-    if st.button("Processar com NLP Local (TP4)"):
+    if st.button("Classificar Severidade Operacional"):
         if texto_teste.strip():
             try:
-                with st.spinner("Executando inferência no modelo HuggingFace local..."):
+                with st.spinner("Executando inferência estruturada no LLM local (qwen2.5:7b)..."):
                     resp = requests.post(
                         f"{API_URL}/processar_texto",
                         json={"mensagem": texto_teste},
-                        timeout=30,
+                        timeout=60,
                     )
                     if resp.status_code == 200:
                         dados = resp.json()
-                        st.success("Análise Concluída (Response Model Validado)!")
+                        st.success("Análise Concluída (JSON + Response Model Validado)!")
                         st.json(dados)
 
                         classificacao = dados["resultado"]["classificacao"]
+                        justificativa = dados["resultado"].get("justificativa", "")
                         if "Crítico" in classificacao:
-                            st.error(f"Status Identificado: {classificacao}")
+                            st.error(f"Status Identificado: {classificacao} — {justificativa}")
                         elif "Atenção" in classificacao:
-                            st.warning(f"Status Identificado: {classificacao}")
+                            st.warning(f"Status Identificado: {classificacao} — {justificativa}")
                         else:
-                            st.success(f"Status Identificado: {classificacao}")
+                            st.success(f"Status Identificado: {classificacao} — {justificativa}")
                     else:
                         st.error(f"Erro da API (HTTP {resp.status_code}): {resp.json().get('detail')}")
             except Exception as e:

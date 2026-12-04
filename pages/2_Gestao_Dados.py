@@ -7,7 +7,7 @@ API_URL = os.getenv("SMARTTRANSIT_API_URL", "http://127.0.0.1:8000").rstrip("/")
 st.title("📊 Gestão e Coleta de Dados (Pipeline)")
 st.markdown(
     "Registre novas ocorrências operacionais de trânsito ou clima via `POST /enviar-alerta`. "
-    "Os dados gravados passam automaticamente pela **limpeza**, **classificação NLP local** "
+    "Os dados gravados passam automaticamente pela **limpeza**, **classificação estruturada via `qwen2.5:7b`** "
     "e entram no contexto do **Consultor Conversacional ESG**."
 )
 
@@ -30,7 +30,7 @@ with col_form:
                     timeout=10,
                 )
                 if resp.status_code == 200:
-                    st.success("Alerta gravado! Ele já aparece nos gráficos do Dashboard e na memória da IA.")
+                    st.success("Alerta gravado com timestamp! Ele já entra nos gráficos do Dashboard e na memória da IA.")
                 else:
                     st.error(f"Erro na API (HTTP {resp.status_code}): {resp.text}")
             except Exception as e:
@@ -42,12 +42,27 @@ with col_info:
     st.info(
         "**Fontes Integradas no SmartTransit IA:**\n"
         "1. **API Climática (Open-Meteo):** temperatura, chuva e vento em tempo real.\n"
-        "2. **Web Scraping (`scraper.py`):** avisos meteorológicos do portal INMET via Selenium + BeautifulSoup.\n"
-        "3. **API Operacional (`/enviar-alerta`):** relatos dinâmicos registrados pela equipe."
+        "2. **Coleta INMET (`scraper.py`):** avisos meteorológicos reais com cabeçalho datado e deduplicação.\n"
+        "3. **API Operacional (`/enviar-alerta`):** relatos dinâmicos registrados pela equipe com timestamp."
     )
 
 st.divider()
-st.subheader("Registros Atuais na Base (`GET /dados-dinamicos`)")
+
+# Contagem exata por fonte
+try:
+    resp_fontes = requests.get(f"{API_URL}/resumo-fontes", timeout=10)
+    if resp_fontes.status_code == 200:
+        resumo_f = resp_fontes.json()
+        por_fonte = resumo_f.get("por_fonte", {})
+        if por_fonte:
+            st.subheader(f"Volumetria por Fonte ({resumo_f.get('total_registros', 0)} registros válidos)")
+            cols = st.columns(len(por_fonte))
+            for col, (nome_fonte, qtd) in zip(cols, por_fonte.items()):
+                col.metric(nome_fonte, qtd)
+except Exception:
+    pass
+
+st.subheader("Registros Brutos na Base (`GET /dados-dinamicos`)")
 
 try:
     resp_lista = requests.get(f"{API_URL}/dados-dinamicos", timeout=10)

@@ -22,8 +22,8 @@ st.sidebar.selectbox(
 
 st.sidebar.divider()
 st.sidebar.markdown(
-    "**Arquitetura Híbrida de IA:**\n"
-    "- Classificação: `nlptown` (Local)\n"
+    "**Arquitetura Unificada de IA Local:**\n"
+    "- Classificação (Few-Shot JSON): `qwen2.5:7b`\n"
     "- Chat c/ Memória: `qwen2.5:7b` (Ollama)"
 )
 

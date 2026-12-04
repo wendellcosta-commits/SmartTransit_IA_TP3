@@ -1,21 +1,33 @@
-from datetime import datetime
+﻿from datetime import datetime
+import json
 import os
-from typing import Dict, List
+import re
+from typing import Dict, List, Optional
 
 import requests
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
-from transformers import pipeline
 
 app = FastAPI(
     title="SmartTransit IA — API de Mobilidade, ESG e LLMs",
-    description="Backend com classificação local (HuggingFace) e memória conversacional (Ollama) voltada a ESG, ODS 11 e ODS 13.",
-    version="2.0.0",
+    description=(
+        "Backend com classificação de severidade operacional via LLM local "
+        "(qwen2.5:7b / Ollama em JSON estrito few-shot) e memória conversacional "
+        "voltada a ESG, ODS 11 e ODS 13."
+    ),
+    version="3.0.0",
 )
 
 DATA_FILE = "data/alertas.txt"
+CACHE_FILE = "data/cache_classificacao.json"
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
+
+CLASSES_VALIDAS = (
+    "Crítico / Urgente",
+    "Atenção / Moderado",
+    "Fluido / Positivo",
+)
 
 CIDADES_COORDENADAS = {
     "São Paulo": (-23.5505, -46.6333),
@@ -45,42 +57,75 @@ WMO_DESCRICAO = {
     99: "Tempestade com granizo forte",
 }
 
-# Cache simples em memória para evitar reclassificar alertas idênticos a cada reload do dashboard
-ANALISE_CACHE: Dict[str, Dict] = {}
+# Prompt few-shot estruturado para classificação determinística de severidade operacional
+SYSTEM_PROMPT_CLASSIFICADOR = """PAPEL:
+Você é um classificador técnico de severidade operacional para mobilidade urbana, trânsito e alertas climáticos do sistema SmartTransit IA.
 
-# Armazenamento da Memória Conversacional por sessão: {session_id: [{"role": ..., "content": ...}]}
+TAREFA:
+Classifique a mensagem recebida em EXATAMENTE UMA das três categorias oficiais:
+1. "Crítico / Urgente": eventos graves ou de alto risco que paralisam ou ameaçam vias e pessoas — alagamentos, enxurradas, trânsito totalmente parado, bloqueio de corredores, acidentes graves, tempestades severas, avisos meteorológicos de "Perigo" ou "Grande Perigo".
+2. "Atenção / Moderado": eventos que reduzem a fluidez ou exigem cautela operacional sem paralisação total — obras ou manutenção reduzindo a velocidade de ônibus/veículos, falha parcial de semáforo, lentidão moderada, pista molhada, desvios, avisos meteorológicos de "Perigo Potencial".
+3. "Fluido / Positivo": operação normal, excelente fluidez, vias livres, tempo médio abaixo do previsto ou infraestrutura funcionando normalmente sem congestionamentos.
+
+EXEMPLOS (FEW-SHOT):
+- Entrada: "Chuva forte e alagamento na Via Dutra, trânsito totalmente parado."
+  Saída: {"classificacao": "Crítico / Urgente", "score_confianca": 0.97, "justificativa": "Alagamento com bloqueio total da via e alto risco operacional."}
+- Entrada: "Obra de manutenção na faixa exclusiva do bairro periférico reduzindo velocidade dos ônibus."
+  Saída: {"classificacao": "Atenção / Moderado", "score_confianca": 0.93, "justificativa": "Obra em corredor de ônibus reduz a velocidade média da frota."}
+- Entrada: "[Perigo Potencial] Chuvas Intensas. Risco de corte de energia elétrica e alagamentos pontuais."
+  Saída: {"classificacao": "Atenção / Moderado", "score_confianca": 0.90, "justificativa": "Aviso meteorológico de perigo potencial exige monitoramento preventivo."}
+- Entrada: "Corredor expresso de ônibus operando com excelente fluidez e tempo médio abaixo do previsto."
+  Saída: {"classificacao": "Fluido / Positivo", "score_confianca": 0.96, "justificativa": "Operação fluida e eficiente sem gargalos registrados."}
+
+FORMATO:
+Responda exclusivamente com um único objeto JSON válido contendo as chaves "classificacao", "score_confianca" (float entre 0.0 e 1.0) e "justificativa" (frase curta em português, máximo 18 palavras). Sem texto extra nem markdown."""
+
+# Memória Conversacional por sessão: {session_id: [{"role": ..., "content": ...}]}
 MEMORIA_CONVERSACIONAL: Dict[str, List[Dict[str, str]]] = {}
-MAX_MENSAGENS_MEMORIA = 12  # Mantém os últimos 6 turnos (usuário + assistente)
+MAX_MENSAGENS_MEMORIA = 12
 
-# 1. CARREGAMENTO DO MODELO NLP LOCAL (TP4 — HuggingFace)
-try:
-    classifier = pipeline(
-        "sentiment-analysis",
-        model="nlptown/bert-base-multilingual-uncased-sentiment",
-    )
-    MODELO_CARREGADO = True
-except Exception as e:
-    classifier = None
-    MODELO_CARREGADO = False
-    print(f"Erro ao carregar o modelo NLP local: {e}")
+
+def _carregar_cache_disco() -> Dict[str, Dict]:
+    if not os.path.exists(CACHE_FILE):
+        return {}
+    try:
+        with open(CACHE_FILE, "r", encoding="utf-8") as f:
+            dados = json.load(f)
+            return dados if isinstance(dados, dict) else {}
+    except Exception:
+        return {}
+
+
+def _salvar_cache_disco(cache: Dict[str, Dict]) -> None:
+    try:
+        os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
+        with open(CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(cache, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+ANALISE_CACHE: Dict[str, Dict] = _carregar_cache_disco()
 
 
 # --- Pydantic Models (Request / Response) ---
 class Alerta(BaseModel):
     mensagem: str = Field(
         ...,
-        examples=["Chuva forte e alagamento na via Dutra, trânsito parado."],
+        examples=["Obra de manutenção na faixa exclusiva reduzindo a velocidade dos ônibus."],
     )
 
 
 class AnaliseResultado(BaseModel):
     classificacao: str
     score_confianca: float
+    justificativa: str = ""
 
 
 class ProcessarTextoResponse(BaseModel):
     texto_original: str
     tipo_analise: str
+    modelo_utilizado: str
     resultado: AnaliseResultado
     status: str
 
@@ -89,13 +134,16 @@ class AlertaAnalisado(BaseModel):
     id: int
     texto: str
     origem: str
+    coletado_em: Optional[str] = None
     classificacao: str
     score_confianca: float
+    justificativa: str = ""
 
 
 class AnaliseLoteResponse(BaseModel):
     total_alertas: int
     resumo_severidade: Dict[str, int]
+    resumo_fontes: Dict[str, int]
     confianca_media: float
     indice_risco_esg: float
     detalhes: List[AlertaAnalisado]
@@ -118,57 +166,146 @@ class ChatResponse(BaseModel):
     contexto_alertas_analisados: int
 
 
-# --- Funções Auxiliares (Ciência de Dados: Limpeza, Classificação e Contexto) ---
-def classificar_texto_local(texto: str) -> Dict:
-    """Executa inferência no modelo nlptown local com cache em memória."""
-    if not MODELO_CARREGADO or classifier is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Serviço Indisponível: O modelo LLM local não pôde ser carregado na memória.",
-        )
+# --- Funções Auxiliares (Validação Estrita, Classificação LLM, Limpeza e Contexto) ---
+def _normalizar_categoria(valor: str) -> Optional[str]:
+    if not isinstance(valor, str):
+        return None
+    v = valor.strip().lower()
+    if "crític" in v or "critic" in v or "urgente" in v:
+        return "Crítico / Urgente"
+    if "atenç" in v or "atenc" in v or "moderado" in v:
+        return "Atenção / Moderado"
+    if "fluido" in v or "positivo" in v or "normal" in v:
+        return "Fluido / Positivo"
+    return None
 
+
+def validar_classificacao_llm(conteudo_bruto: str) -> Dict:
+    """Valida determinísticamente o JSON retornado pelo qwen2.5:7b."""
+    texto = conteudo_bruto.strip()
+    if texto.startswith("```"):
+        texto = re.sub(r"^```(?:json)?\s*", "", texto)
+        texto = re.sub(r"\s*```$", "", texto).strip()
+
+    try:
+        dados = json.loads(texto)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*?\}", texto, flags=re.DOTALL)
+        if not match:
+            raise ValueError(f"Saída do classificador não contém JSON válido: {texto[:120]}")
+        dados = json.loads(match.group(0))
+
+    if not isinstance(dados, dict):
+        raise ValueError("JSON do classificador não é um objeto chave/valor.")
+
+    categoria = _normalizar_categoria(dados.get("classificacao", ""))
+    if categoria not in CLASSES_VALIDAS:
+        raise ValueError(f"Categoria inválida retornada pelo LLM: {dados.get('classificacao')!r}")
+
+    try:
+        score = float(dados.get("score_confianca", 0.85))
+    except (TypeError, ValueError):
+        score = 0.85
+    score = round(max(0.0, min(1.0, score)), 4)
+
+    justificativa = str(dados.get("justificativa", "")).strip()
+    return {
+        "classificacao": categoria,
+        "score_confianca": score,
+        "justificativa": justificativa,
+    }
+
+
+def classificar_texto_local(texto: str, usar_cache: bool = True) -> Dict:
+    """Classifica severidade operacional via qwen2.5:7b (Ollama) em JSON estrito + few-shot."""
     chave = texto.strip()
-    if chave in ANALISE_CACHE:
+    if usar_cache and chave in ANALISE_CACHE:
         return ANALISE_CACHE[chave]
 
-    resultado_ia = classifier(chave, truncation=True)[0]
-    label = resultado_ia["label"]
-
-    if "1 star" in label or "2 stars" in label:
-        status = "Crítico / Urgente"
-    elif "3 stars" in label:
-        status = "Atenção / Moderado"
-    else:
-        status = "Fluido / Positivo"
-
-    saida = {
-        "classificacao": status,
-        "score_confianca": round(float(resultado_ia["score"]), 4),
+    payload = {
+        "model": OLLAMA_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT_CLASSIFICADOR},
+            {"role": "user", "content": f"Classifique a severidade operacional desta mensagem:\n\"{chave}\""},
+        ],
+        "format": "json",
+        "stream": False,
+        "keep_alive": "30m",
+        "options": {
+            "temperature": 0.0,
+            "num_ctx": 4096, "num_predict": 150,
+        },
     }
-    ANALISE_CACHE[chave] = saida
+
+    try:
+        resp = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=180)
+        resp.raise_for_status()
+        conteudo = resp.json().get("message", {}).get("content", "").strip()
+        if not conteudo:
+            raise ValueError("Resposta vazia do Ollama na classificação.")
+        saida = validar_classificacao_llm(conteudo)
+    except requests.exceptions.ConnectionError:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Ollama indisponível em {OLLAMA_URL}. "
+                f"Inicie o aplicativo Ollama e verifique se o modelo '{OLLAMA_MODEL}' está instalado."
+            ),
+        )
+    except requests.exceptions.Timeout:
+        raise HTTPException(
+            status_code=504,
+            detail="Tempo limite excedido ao classificar o alerta no LLM local (Ollama).",
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erro ao validar classificação estruturada do modelo {OLLAMA_MODEL}: {str(e)}",
+        )
+
+    if usar_cache:
+        ANALISE_CACHE[chave] = saida
+        _salvar_cache_disco(ANALISE_CACHE)
     return saida
 
 
-def ler_alertas_limpos() -> List[Dict[str, str]]:
-    """Lê data/alertas.txt, limpa cabeçalhos de scraper/ruído e identifica a origem."""
+def ler_alertas_limpos() -> List[Dict[str, Optional[str]]]:
+    """Lê data/alertas.txt, preserva rastreabilidade da coleta INMET e identifica a origem."""
     if not os.path.exists(DATA_FILE):
         return []
 
-    registros = []
+    registros: List[Dict[str, Optional[str]]] = []
+    ultimo_timestamp_inmet: Optional[str] = None
+
     with open(DATA_FILE, "r", encoding="utf-8") as f:
         for linha in f:
             texto = linha.strip()
             if not texto:
                 continue
-            if texto.startswith("---") or "Nenhum aviso meteorológico ativo" in texto:
+
+            if texto.startswith("---"):
+                match_ts = re.search(r"Coleta:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})", texto)
+                if match_ts:
+                    ultimo_timestamp_inmet = match_ts.group(1)
                 continue
 
+            if "Nenhum aviso meteorológico ativo" in texto:
+                continue
+
+            coletado_em = None
             if texto.startswith("Clima:"):
                 origem = "Scraping INMET"
                 texto_limpo = texto.replace("Clima:", "", 1).strip()
+                coletado_em = ultimo_timestamp_inmet
             elif texto.startswith("Alerta Registrado:"):
                 origem = "Registro Operacional (API)"
                 texto_limpo = texto.replace("Alerta Registrado:", "", 1).strip()
+                match_op = re.match(r"^\[(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\]\s*(.*)$", texto_limpo)
+                if match_op:
+                    coletado_em = match_op.group(1)
+                    texto_limpo = match_op.group(2).strip()
             elif texto.startswith("Alerta Inicial:"):
                 origem = "Base Inicial"
                 texto_limpo = texto.replace("Alerta Inicial:", "", 1).strip()
@@ -177,7 +314,13 @@ def ler_alertas_limpos() -> List[Dict[str, str]]:
                 texto_limpo = texto
 
             if texto_limpo:
-                registros.append({"texto": texto_limpo, "origem": origem})
+                registros.append(
+                    {
+                        "texto": texto_limpo,
+                        "origem": origem,
+                        "coletado_em": coletado_em,
+                    }
+                )
 
     return registros
 
@@ -239,13 +382,14 @@ def obter_clima_open_meteo(cidade: str) -> Dict:
 
 
 def gerar_analise_lote() -> AnaliseLoteResponse:
-    """Classifica todos os alertas limpos e calcula indicadores agregados."""
+    """Classifica todos os alertas limpos via qwen2.5:7b (com cache) e calcula indicadores ESG."""
     registros = ler_alertas_limpos()
     contagem = {
         "Crítico / Urgente": 0,
         "Atenção / Moderado": 0,
         "Fluido / Positivo": 0,
     }
+    contagem_fontes: Dict[str, int] = {}
     detalhes: List[AlertaAnalisado] = []
     soma_confianca = 0.0
 
@@ -253,21 +397,26 @@ def gerar_analise_lote() -> AnaliseLoteResponse:
         res = classificar_texto_local(item["texto"])
         cat = res["classificacao"]
         score = res["score_confianca"]
+        just = res.get("justificativa", "")
+        origem = item["origem"] or "Coleta Externa"
+
         contagem[cat] = contagem.get(cat, 0) + 1
+        contagem_fontes[origem] = contagem_fontes.get(origem, 0) + 1
         soma_confianca += score
         detalhes.append(
             AlertaAnalisado(
                 id=idx,
                 texto=item["texto"],
-                origem=item["origem"],
+                origem=origem,
+                coletado_em=item.get("coletado_em"),
                 classificacao=cat,
                 score_confianca=score,
+                justificativa=just,
             )
         )
 
     total = len(detalhes)
     confianca_media = round(soma_confianca / total, 4) if total > 0 else 0.0
-    # Índice de Risco ESG (0 a 100): peso 1.0 para críticos e 0.5 para moderados
     if total > 0:
         risco = ((contagem["Crítico / Urgente"] * 1.0 + contagem["Atenção / Moderado"] * 0.5) / total) * 100
     else:
@@ -276,6 +425,7 @@ def gerar_analise_lote() -> AnaliseLoteResponse:
     return AnaliseLoteResponse(
         total_alertas=total,
         resumo_severidade=contagem,
+        resumo_fontes=contagem_fontes,
         confianca_media=confianca_media,
         indice_risco_esg=round(risco, 1),
         detalhes=detalhes,
@@ -285,11 +435,15 @@ def gerar_analise_lote() -> AnaliseLoteResponse:
 def construir_system_prompt(analise: AnaliseLoteResponse, clima: Dict) -> str:
     """Engenharia de Prompt estruturada com os dados reais coletados e classificados."""
     linhas_alertas = []
-    for item in analise.detalhes[-15:]:
+    for item in analise.detalhes[-20:]:
+        bloco_ts = f" | Coleta: {item.coletado_em}" if item.coletado_em else ""
         linhas_alertas.append(
-            f"- [#{item.id} | {item.classificacao} | Confiança {item.score_confianca:.0%} | Fonte: {item.origem}] {item.texto}"
+            f"- [#{item.id} | {item.classificacao} | Confiança {item.score_confianca:.0%} | "
+            f"Fonte: {item.origem}{bloco_ts}] {item.texto}"
         )
     bloco_alertas = "\n".join(linhas_alertas) if linhas_alertas else "- Nenhum alerta registrado na base."
+
+    fontes_str = ", ".join(f"{k}: {v}" for k, v in analise.resumo_fontes.items()) or "Sem registros"
 
     if clima["online"]:
         bloco_clima = (
@@ -302,12 +456,12 @@ def construir_system_prompt(analise: AnaliseLoteResponse, clima: Dict) -> str:
 
     return f"""Você é o Consultor Inteligente do sistema SmartTransit IA, especialista em Ciência de Dados Aplicada, Mobilidade Urbana Sustentável, Governança Pública (ESG) e Agenda 2030 da ONU (foco em ODS 11 — Cidades e Comunidades Sustentáveis e ODS 13 — Ação contra a Mudança Global do Clima).
 
-DADOS REAIS ATUAIS DO SISTEMA (coletados via API/Scraping e classificados pelo modelo local nlptown):
+DADOS REAIS ATUAIS DO SISTEMA (coletados via API/Scraping e classificados pelo modelo local {OLLAMA_MODEL} em JSON estruturado):
 1. Monitoramento Climático ({clima['fonte']}):
 {bloco_clima}
 
 2. Indicadores Consolidados de Alertas Urbanos:
-- Total de eventos monitorados: {analise.total_alertas}
+- Total de eventos monitorados: {analise.total_alertas} ({fontes_str})
 - Crítico / Urgente: {analise.resumo_severidade.get('Crítico / Urgente', 0)}
 - Atenção / Moderado: {analise.resumo_severidade.get('Atenção / Moderado', 0)}
 - Fluido / Positivo: {analise.resumo_severidade.get('Fluido / Positivo', 0)}
@@ -324,7 +478,7 @@ REGRAS DE RESPOSTA (PROMPT ENGINEERING):
 - Seja objetivo e bem estruturado (use tópicos curtos quando útil)."""
 
 
-# --- Rotas TP3 / TP4 (Mantidas 100% compatíveis) ---
+# --- Rotas Operacionais ---
 @app.get("/dados-dinamicos")
 def get_dados_dinamicos():
     try:
@@ -335,51 +489,59 @@ def get_dados_dinamicos():
         return {"alertas": []}
 
 
+@app.get("/resumo-fontes")
+def get_resumo_fontes():
+    """Retorna a contagem exata de registros válidos por fonte de coleta."""
+    registros = ler_alertas_limpos()
+    contagem: Dict[str, int] = {}
+    for item in registros:
+        origem = item["origem"] or "Coleta Externa"
+        contagem[origem] = contagem.get(origem, 0) + 1
+    return {"total_registros": len(registros), "por_fonte": contagem}
+
+
 @app.post("/enviar-alerta")
 def post_alerta(alerta: Alerta):
     if not alerta.mensagem or not alerta.mensagem.strip():
         raise HTTPException(status_code=400, detail="A mensagem do alerta não pode estar vazia.")
     os.makedirs("data", exist_ok=True)
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M")
     with open(DATA_FILE, "a", encoding="utf-8") as f:
-        f.write(f"Alerta Registrado: {alerta.mensagem.strip()}\n")
-    return {"status": "Alerta salvo com sucesso!", "alerta": alerta.mensagem.strip()}
+        f.write(f"Alerta Registrado: [{ts}] {alerta.mensagem.strip()}\n")
+    return {"status": "Alerta salvo com sucesso!", "alerta": alerta.mensagem.strip(), "coletado_em": ts}
 
 
 @app.post("/processar_texto", response_model=ProcessarTextoResponse)
 def processar_texto(alerta: Alerta):
-    if not MODELO_CARREGADO or classifier is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Serviço Indisponível: O modelo LLM local não pôde ser carregado na memória.",
-        )
-
     if not alerta.mensagem or len(alerta.mensagem.strip()) == 0:
         raise HTTPException(
             status_code=400,
             detail="Bad Request: O texto enviado para análise está vazio.",
         )
 
-    try:
-        resultado = classificar_texto_local(alerta.mensagem)
-        return ProcessarTextoResponse(
-            texto_original=alerta.mensagem,
-            tipo_analise="Classificação de Sentimentos (SmartTransit)",
-            resultado=AnaliseResultado(
-                classificacao=resultado["classificacao"],
-                score_confianca=resultado["score_confianca"],
-            ),
-            status="Processamento concluído com sucesso",
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Erro interno durante a inferência do modelo LLM: {str(e)}",
-        )
+    resultado = classificar_texto_local(alerta.mensagem)
+    return ProcessarTextoResponse(
+        texto_original=alerta.mensagem,
+        tipo_analise="Classificação de Severidade Operacional (Few-Shot JSON)",
+        modelo_utilizado=OLLAMA_MODEL,
+        resultado=AnaliseResultado(
+            classificacao=resultado["classificacao"],
+            score_confianca=resultado["score_confianca"],
+            justificativa=resultado.get("justificativa", ""),
+        ),
+        status="Processamento concluído com sucesso",
+    )
 
 
-# --- Novas Rotas TP5 (Clima Real, Análise Consolidada e Memória Conversacional) ---
+@app.delete("/cache-classificacao")
+def limpar_cache_classificacao():
+    ANALISE_CACHE.clear()
+    if os.path.exists(CACHE_FILE):
+        os.remove(CACHE_FILE)
+    return {"status": "Cache de classificação limpo com sucesso."}
+
+
+# --- Rotas de Clima, Análise Consolidada e Memória Conversacional ---
 @app.get("/clima-atual")
 def get_clima_atual(cidade: str = Query(default="São Paulo")):
     return obter_clima_open_meteo(cidade)
@@ -443,7 +605,6 @@ def conversar_com_memoria(req: ChatRequest):
             detail=f"Erro ao gerar resposta no Ollama ({OLLAMA_MODEL}): {str(e)}",
         )
 
-    # Atualiza a memória da sessão somente após resposta válida
     novo_historico = historico + [
         {"role": "user", "content": req.mensagem.strip()},
         {"role": "assistant", "content": resposta_texto},
@@ -473,3 +634,4 @@ def get_historico_chat(session_id: str):
 def limpar_memoria_chat(session_id: str):
     MEMORIA_CONVERSACIONAL.pop(session_id, None)
     return {"status": "Memória conversacional limpa com sucesso.", "session_id": session_id}
+

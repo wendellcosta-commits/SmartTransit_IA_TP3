@@ -1,0 +1,177 @@
+{
+  "data_avaliacao": "2026-12-04 15:03:45",
+  "modelo": "qwen2.5:7b",
+  "total_exemplos": 18,
+  "acertos": 18,
+  "acuracia_pct": 100.0,
+  "inventario_alertas_por_fonte": {
+    "Base Inicial": 1,
+    "Scraping INMET": 7,
+    "Registro Operacional (API)": 4
+  },
+  "total_alertas_base": 12,
+  "detalhes": [
+    {
+      "id": "C1",
+      "esperado": "Crítico / Urgente",
+      "previsto": "Crítico / Urgente",
+      "confianca": 0.97,
+      "acertou": true,
+      "justificativa": "Alagamento com bloqueio total da via e alto risco operacional.",
+      "texto": "Chuva forte e alagamento na Via Dutra, trânsito totalmente parado."
+    },
+    {
+      "id": "C2",
+      "esperado": "Crítico / Urgente",
+      "previsto": "Crítico / Urgente",
+      "confianca": 0.95,
+      "acertou": true,
+      "justificativa": "Acumulado elevado com alto risco de alagamentos e deslizamentos.",
+      "texto": "[Grande Perigo] Acumulado de chuva superior a 100 mm/dia com alto risco de deslizamentos e alagamentos."
+    },
+    {
+      "id": "C3",
+      "esperado": "Crítico / Urgente",
+      "previsto": "Crítico / Urgente",
+      "confianca": 0.95,
+      "acertou": true,
+      "justificativa": "Árvore caída bloqueando totalmente a via com alto risco.",
+      "texto": "Queda de árvore bloqueando completamente as três faixas da Avenida Radial Leste."
+    },
+    {
+      "id": "C4",
+      "esperado": "Crítico / Urgente",
+      "previsto": "Crítico / Urgente",
+      "confianca": 0.95,
+      "acertou": true,
+      "justificativa": "Acidente grave interrompe corredor expresso de ônibus.",
+      "texto": "Acidente grave envolvendo dois ônibus interrompe circulação no corredor expresso."
+    },
+    {
+      "id": "C5",
+      "esperado": "Crítico / Urgente",
+      "previsto": "Crítico / Urgente",
+      "confianca": 0.95,
+      "acertou": true,
+      "justificativa": "Tempestade severa com ventos fortes e granizo na região metropolitana.",
+      "texto": "[Perigo] Tempestade com ventos de até 100 km/h e queda de granizo na região metropolitana."
+    },
+    {
+      "id": "C6",
+      "esperado": "Crítico / Urgente",
+      "previsto": "Crítico / Urgente",
+      "confianca": 0.95,
+      "acertou": true,
+      "justificativa": "Transbordamento bloqueia terminal rodoviário e suspende linhas municipais.",
+      "texto": "Transbordamento de córrego fecha acesso ao terminal rodoviário e suspende linhas municipais."
+    },
+    {
+      "id": "M1",
+      "esperado": "Atenção / Moderado",
+      "previsto": "Atenção / Moderado",
+      "confianca": 0.93,
+      "acertou": true,
+      "justificativa": "Obra em corredor de ônibus reduz a velocidade média.",
+      "texto": "Obra de manutenção na faixa exclusiva do bairro periférico reduzindo velocidade dos ônibus."
+    },
+    {
+      "id": "M2",
+      "esperado": "Atenção / Moderado",
+      "previsto": "Atenção / Moderado",
+      "confianca": 0.85,
+      "acertou": true,
+      "justificativa": "Falha parcial de semáforo reduzindo a velocidade nos ônibus.",
+      "texto": "Semáforo com falha no corredor de ônibus da Avenida Paulista causando lentidão moderada."
+    },
+    {
+      "id": "M3",
+      "esperado": "Atenção / Moderado",
+      "previsto": "Atenção / Moderado",
+      "confianca": 0.85,
+      "acertou": true,
+      "justificativa": "Aviso meteorológico de perigo potencial com baixo risco de alagamentos.",
+      "texto": "[Perigo Potencial] Chuvas Intensas entre 20 e 30 mm/h com baixo risco de alagamentos pontuais."
+    },
+    {
+      "id": "M4",
+      "esperado": "Atenção / Moderado",
+      "previsto": "Atenção / Moderado",
+      "confianca": 0.85,
+      "acertou": true,
+      "justificativa": "Recapeamento interdita faixa na avenida, reduzindo a fluidez.",
+      "texto": "Recapeamento asfáltico interdita uma faixa na Avenida Brasil e gera retenção parcial."
+    },
+    {
+      "id": "M5",
+      "esperado": "Atenção / Moderado",
+      "previsto": "Atenção / Moderado",
+      "confianca": 0.85,
+      "acertou": true,
+      "justificativa": "Garoa reduz a velocidade média dos coletivos no centro.",
+      "texto": "Garoa contínua deixa pista escorregadia e reduz a velocidade média dos coletivos no centro."
+    },
+    {
+      "id": "M6",
+      "esperado": "Atenção / Moderado",
+      "previsto": "Atenção / Moderado",
+      "confianca": 0.85,
+      "acertou": true,
+      "justificativa": "Manutenção elétrica temporária afeta itinerários de linhas de ônibus.",
+      "texto": "Desvio temporário de itinerário em duas linhas de ônibus por manutenção na rede elétrica."
+    },
+    {
+      "id": "F1",
+      "esperado": "Fluido / Positivo",
+      "previsto": "Fluido / Positivo",
+      "confianca": 0.96,
+      "acertou": true,
+      "justificativa": "Operação fluida e eficiente sem gargalos registrados.",
+      "texto": "Corredor expresso de ônibus operando com excelente fluidez e tempo médio abaixo do previsto."
+    },
+    {
+      "id": "F2",
+      "esperado": "Fluido / Positivo",
+      "previsto": "Fluido / Positivo",
+      "confianca": 0.95,
+      "acertou": true,
+      "justificativa": "Operação normal sem gargalos registrados.",
+      "texto": "Integração entre terminal urbano e ciclovia funcionando normalmente, sem congestionamentos."
+    },
+    {
+      "id": "F3",
+      "esperado": "Fluido / Positivo",
+      "previsto": "Fluido / Positivo",
+      "confianca": 0.98,
+      "acertou": true,
+      "justificativa": "Operação regular e bom clima meteorológico.",
+      "texto": "Trânsito livre nas principais vias arteriais com céu limpo e operação regular da frota."
+    },
+    {
+      "id": "F4",
+      "esperado": "Fluido / Positivo",
+      "previsto": "Fluido / Positivo",
+      "confianca": 0.95,
+      "acertou": true,
+      "justificativa": "Operação dentro da meta sem registros de gargalos.",
+      "texto": "Intervalo entre ônibus dentro da meta em todos os terminais da zona sul."
+    },
+    {
+      "id": "F5",
+      "esperado": "Fluido / Positivo",
+      "previsto": "Fluido / Positivo",
+      "confianca": 0.95,
+      "acertou": true,
+      "justificativa": "Manutenção concluída com retorno à circulação normal.",
+      "texto": "Liberação total da pista após conclusão da manutenção; circulação normalizada."
+    },
+    {
+      "id": "F6",
+      "esperado": "Fluido / Positivo",
+      "previsto": "Fluido / Positivo",
+      "confianca": 0.95,
+      "acertou": true,
+      "justificativa": "Semáforos sincronizados e boa fluidez nos corredores.",
+      "texto": "Semáforos sincronizados operando normalmente e boa fluidez nos corredores exclusivos."
+    }
+  ]
+}
