@@ -23,15 +23,15 @@ O **SmartTransit IA** resolve essa fragmentação de dados unificando coleta cli
 1. **Coleta de Dados Rastreável:**
    - **Open-Meteo API (`GET /clima-atual`):** temperatura, umidade, precipitação, vento e código WMO em tempo real para capitais brasileiras (sem chave de API).
    - **Coleta INMET (`scraper.py`):** captura automatizada de avisos meteorológicos reais (Selenium headless + BeautifulSoup com fallback na API/RSS oficial do INMET), gravando cabeçalho datado (`--- ATUALIZAÇÃO CLIMÁTICA (INMET) ---`) e deduplicação em `data/alertas.txt`.
-   - **API Operacional (`POST /enviar-alerta`):** ingestão dinâmica de ocorrências urbanas com timestamp pelo painel.
+   - **API Operacional (`POST /enviar-alerta`):** ingestão dinâmica de ocorrências urbanas com timestamp (cadastro unitário ou importação em lote via `.csv`/`.txt`).
 2. **Limpeza, Classificação Estruturada & Validação (`api/main.py` e `avaliar_classificador.py`):**
    - Extração de origem e timestamp, classificação de severidade (`Crítico / Urgente`, `Atenção / Moderado`, `Fluido / Positivo`) via **`qwen2.5:7b` (Ollama)** com prompt *few-shot*, `temperature=0.0`, JSON estrito, validação determinística em Python e cache persistente (`data/cache_classificacao.json`).
-   - Cálculo do **Índice de Risco ESG (0–100)** e validação objetiva da acurácia em 18 alertas rotulados manualmente (`avaliar_classificador.py`).
+   - Cálculo do **Índice de Risco ESG (0–100)** e validação objetiva da acurácia em 18 alertas rotulados manualmente (`avaliar_classificador.py` — **18/18, 100,0%**).
 3. **LLM com Memória Conversacional e Prompt Engineering (`POST /chat`):**
    - O *System Prompt* injeta dinamicamente o clima atual, os KPIs, a volumetria por fonte e os alertas classificados (*grounding*), mantendo o histórico por `session_id` (janela de 12 mensagens) para responder perguntas encadeadas e gerar boletins executivos.
-4. **Visualização e Experiência do Usuário (Streamlit):**
-   - **Dashboard ESG & Trânsito (`pages/1_Dashboard.py`):** KPIs climáticos e operacionais, gráficos interativos (Altair) e tabela classificada com origem, coleta e justificativa.
-   - **Gestão de Dados (`pages/2_Gestao_Dados.py`):** cadastro de novos alertas, volumetria por fonte e visualização da base dinâmica.
+4. **Visualização, Cache e Upload/Download (Streamlit):**
+   - **Dashboard ESG & Trânsito (`pages/1_Dashboard.py`):** cache otimizado (`@st.cache_data` + `st.session_state`), filtros dinâmicos por fonte e severidade, 4 visualizações interativas em Altair (severidade, origem, análise léxica de termos frequentes e dispersão de confiança da IA), tabela auditável e exportação de relatórios em `.csv` e `.json`.
+   - **Gestão de Dados (`pages/2_Gestao_Dados.py`):** cadastro unitário, upload em lote de `.csv`/`.txt` com pré-visualização e download de modelo, volumetria por fonte e exportação da base bruta (`.txt` / `.csv`).
    - **Consultor IA & LLMs (`pages/3_Visao_IA.py`):** chat conversacional com roteiro rápido de perguntas encadeadas, botão de limpeza de memória e aba de teste direto do classificador estruturado.
 
 ---
@@ -39,11 +39,11 @@ O **SmartTransit IA** resolve essa fragmentação de dados unificando coleta cli
 ## 3. Artefatos do TDSP no Repositório
 
 - `1_Business_Understanding/Project_Charter.md` — Problema de negócio, metas, KPIs, escopo, alinhamento ESG/ODS e arquitetura final.
-- `2_Data_Acquisition_and_Understanding/Data_Summary_Report.md` — Inventário de fontes, volumetria por fonte, pipeline de limpeza, validação no gabarito rotulado e dicionário de dados.
-- `api/main.py` — Backend FastAPI com classificação estruturada (`qwen2.5:7b`), Open-Meteo e motor conversacional com memória.
-- `app.py` e `pages/` — Aplicação multipáginas em Streamlit.
+- `2_Data_Acquisition_and_Understanding/Data_Summary_Report.md` — Inventário de fontes, volumetria por fonte, pipeline de limpeza, validação no gabarito rotulado (18/18) e dicionário de dados.
+- `api/main.py` — Backend FastAPI com classificação estruturada (`qwen2.5:7b`), Open-Meteo, *Response Models* Pydantic e tratamento robusto de erros HTTP.
+- `app.py` e `pages/` — Aplicação multipáginas em Streamlit com cache, estado de sessão e upload/download.
 - `scraper.py` — Coletor rastreável de avisos meteorológicos do INMET.
-- `avaliar_classificador.py` — Script de benchmark em 18 exemplos rotulados (acurácia e matriz de confusão).
+- `avaliar_classificador.py` e `data/avaliacao_classificador.json` — Benchmark em 18 exemplos rotulados (acurácia e matriz de confusão).
 
 ---
 
@@ -51,14 +51,17 @@ O **SmartTransit IA** resolve essa fragmentação de dados unificando coleta cli
 
 ### Pré-requisitos
 - Python 3.10+
-- [Ollama](https://ollama.com/) instalado e em execução local com o modelo `qwen2.5:7b`
+- [Ollama](https://ollama.com/) instalado e em execução local com o modelo `qwen2.5:7b` (recomendado ≥ 6 GB VRAM ou ≥ 8 GB RAM)
 
 ### Passo a passo no PowerShell
 
-1. Crie e ative o ambiente virtual e instale as dependências:
+1. Clone o repositório, crie e ative o ambiente virtual e instale as dependências:
 
 ```powershell
+git clone https://github.com/wendellcosta-commits/SmartTransit_IA_TP3.git
+cd SmartTransit_IA_TP3
 python -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
@@ -102,6 +105,12 @@ streamlit run app.py
 7. Acesse no navegador:
    - **Aplicação Streamlit:** `http://localhost:8501`
    - **Documentação Swagger da API:** `http://127.0.0.1:8000/docs`
+
+### Solução de Problemas Comuns (Execução Local / Deploy)
+- **Bloqueio de script no PowerShell ao ativar `.venv`:** execute `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` antes de `.\.venv\Scripts\Activate.ps1`.
+- **Erro `[WinError 10061]` no Streamlit:** indica que a API FastAPI ainda não foi iniciada no Terminal 1 (`uvicorn api.main:app --reload --port 8000`).
+- **Timeout na primeira chamada ao Ollama (`HTTP 504`):** aqueça o modelo com `ollama run qwen2.5:7b "OK"` e confira `ollama ps` para validar o carregamento na GPU; as classificações seguintes ficam em cache (`data/cache_classificacao.json` + `@st.cache_data`).
+- **Deploy em nuvem (Streamlit Community Cloud):** como a inferência é 100% local via Ollama (decisão de Governança e custo zero), a variável `SMARTTRANSIT_API_URL` permite apontar o frontend para uma instância remota da API caso deseje hospedar o backend em servidor com GPU.
 
 ---
 
